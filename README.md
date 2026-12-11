@@ -10,13 +10,10 @@ Kotlin · Jetpack Compose · CameraX + Camera2 interop · **ML Kit models bundle
 3. After ~5–8 minutes the APK is under **Releases** (and under the run's *Artifacts*). Pushing a tag such as `v1.0.1` does the same.
 4. Copy the APK to the phone and install it (allow "install unknown apps" for your file manager/browser).
 
-**Optional – stable signing key** (so future updates install over old ones). Generate once:
-```
-keytool -genkeypair -v -keystore release.jks -alias smartframe -keyalg RSA -keysize 2048 -validity 10000
-base64 -w0 release.jks      # macOS: base64 -i release.jks
-```
-Repo → *Settings → Secrets and variables → Actions* → add `KEYSTORE_BASE64` (the base64 output), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
-Without them the APK is signed with an auto-generated debug key (works, but each build may have a different key).
+**Optional – stable signing key (one click):** use a **private** repo, then run **Actions → "Generate signing keys" → Run workflow**.
+It creates the keystore with random passwords and puts `SECRETS.txt` (all four values: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`) and `release.jks` into the artifact **signing-keys-KEEP-PRIVATE** (kept 1 day). Add each line as a repository secret (Settings → Secrets and variables → Actions) and back the files up – losing them means future updates can't install over old ones.
+Fully automatic variant: first add a repository secret `ADMIN_TOKEN` (fine-grained personal access token for this repo with *Secrets: Read and write*); the workflow then creates the four secrets itself. It refuses to overwrite existing keys unless you tick *force*.
+Without secrets the APK is signed with an auto-generated debug key (works, but updates may not install over older builds).
 
 Local build: open in Android Studio (Koala+, JDK 17) and run, or `gradle :app:assembleRelease` with Gradle 8.9.
 

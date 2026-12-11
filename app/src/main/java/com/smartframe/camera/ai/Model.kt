@@ -83,6 +83,29 @@ class LumaGrid(val y: FloatArray, val cb: FloatArray, val cr: FloatArray, val gm
         }
         return if (n > 0) s / n else 0f
     }
+    /** Most "interesting" region (edges + colour, slightly centre-weighted) – used when no object is detected. */
+    fun salientBox(): NRect? {
+        val win = 14; var best = 0f; var bx = -1; var by = -1
+        var yy = 8
+        while (yy + win < gh - 8) {
+            var xx = 8
+            while (xx + win < gw - 8) {
+                var sc = 0f
+                var j = 0
+                while (j < win) { var i = 0
+                    while (i < win) { val k = (yy + j) * gw + xx + i; sc += gm[k] + 0.6f * kotlin.math.hypot(cb[k], cr[k]); i += 2 }
+                    j += 2 }
+                val cx = (xx + win / 2f) / gw; val cy = (yy + win / 2f) / gh
+                sc *= (1.2f - kotlin.math.hypot(cx - 0.5f, cy - 0.5f))
+                if (sc > best) { best = sc; bx = xx; by = yy }
+                xx += 3
+            }
+            yy += 3
+        }
+        if (bx < 0 || best < 49 * 10f) return null
+        val cx = (bx + win / 2f) / gw; val cy = (by + win / 2f) / gh
+        return NRect(cx - 0.15f, cy - 0.12f, cx + 0.15f, cy + 0.12f).clamp()
+    }
     /** block (6x6 cells) with highest gradient energy inside box -> normalized center */
     fun sharpestSpot(b: NRect): Pair<Float, Float>? {
         val r = range(b); var best = 0f; var bx = -1; var by = -1
@@ -121,6 +144,12 @@ data class Advice(val rule: String, val text: String, val level: Level, val arro
 /** Ideal placement of the subject: cx (fraction of width), top & h (fraction of frame height). */
 data class TargetFrame(val cx: Float, val top: Float, val h: Float)
 
+/** The photo we are aiming for, drawn as a little schematic. */
+data class ShotIdea(
+    val title: String, val caption: String, val person: TargetFrame?, val pose: PoseTemplate?,
+    val subject: NRect?, val subjectLabel: String?, val horizon: Float?, val sky: Boolean
+)
+
 data class Tilt(val roll: Float, val pitch: Float, val motion: Float)
 data class CamState(val focalEq: Float, val zoomAbs: Float, val zoomMin: Float, val zoomMax: Float, val flashOn: Boolean)
 
@@ -155,7 +184,10 @@ data class Coaching(
     val burst: Boolean = false,
     val meterPoint: Pair<Float, Float>? = null,
     val focusPoint: Pair<Float, Float>? = null,
-    val rollDeg: Float = 0f
+    val rollDeg: Float = 0f,
+    val idea: ShotIdea? = null,
+    val subjectLabel: String = "",
+    val subjectKind: String = ""
 )
 
 object Rules {

@@ -33,6 +33,7 @@ Every camera frame (~15–25 fps on this SoC) is analysed on-device:
 **Auto** picks the style (with ~1 s hysteresis) and applies lens/zoom/AF presets; Portrait → 3.5× (≈80 mm eq.), Landscape → 1×, Macro → macro AF, Pets → flash off + burst when moving.
 
 **On screen:** thirds grid, level line, target silhouette + ghost pose you must fit into, live skeleton coloured by error (green/amber/red), horizon target, symmetry axis, power points, convergence of leading lines, focus aim, big direction arrow. The banner always shows **which rule** the advice comes from; tap it to see every rule currently checked. 12 poses (6 portrait, 6 full-body) with "Match me" (nearest pose) or suggested list ◀ ▶.
+**Calm UI:** one instruction at a time (stays ≥ 2 s, needs ~0.5 s of persistence before it appears, no number flicker), with the rule name above it; tap the banner for the next 2–3 steps. A **yellow frame** marks what to aim at (tap anything to choose your own subject; tap its frame again to clear), a **dashed green frame** shows where it should end up. The **💡 Photo idea** thumbnail (tap to enlarge) is a schematic of the target photo. Secondary controls are under **⚙ More**.
 **Smart shutter** fires when no blocking rule is violated for ~0.9 s. Timer 3/10 s, burst, HDR scene mode, flash, EV, tap-to-focus.
 
 ## 3. Rules implemented (rule name = tag shown in the banner)

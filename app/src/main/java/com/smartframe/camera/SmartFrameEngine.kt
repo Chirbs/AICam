@@ -6,7 +6,9 @@ import androidx.camera.view.PreviewView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import com.smartframe.camera.ai.AdviceStabilizer
 import com.smartframe.camera.ai.CompositionCoach
+import com.smartframe.camera.ai.Display
 import com.smartframe.camera.ai.Coaching
 import com.smartframe.camera.ai.FrameAnalyzer
 import com.smartframe.camera.ai.FrameFacts
@@ -30,12 +32,15 @@ class SmartFrameEngine(app: Context) {
     private val sensors = LevelSensor(app)
     private val resolver = StyleResolver()
     private val coach = CompositionCoach()
+    private val stabilizer = AdviceStabilizer()
+    @Volatile private var pin: Pair<Float, Float>? = null
     private val exec = Executors.newSingleThreadExecutor()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val analyzer = FrameAnalyzer { onFacts(it) }
 
     val style = MutableStateFlow(ShotStyle.AUTO)
     val coaching = MutableStateFlow<Coaching?>(null)
+    val display = MutableStateFlow<Display?>(null)
     val poseNearest = MutableStateFlow(false)
     val poseIndex = MutableStateFlow(0)
     val smartShutter = MutableStateFlow(false)
@@ -59,6 +64,13 @@ class SmartFrameEngine(app: Context) {
 
     fun release() { sensors.stop(); camera.release(); analyzer.close(); exec.shutdown() }
 
+    /** Tap = choose what to photograph (and focus there). Tapping the chosen frame again clears it. */
+    fun onTap(nx: Float, ny: Float) {
+        val b = display.value?.subject
+        if (pin != null && b != null && nx in b.l..b.r && ny in b.t..b.b) pin = null else pin = Pair(nx, ny)
+        camera.focusNorm(nx, ny)
+    }
+
     fun nextPose(d: Int) { poseNearest.value = false; poseIndex.value = poseIndex.value + d }
 
     private fun onFacts(f: FrameFacts) {
@@ -69,8 +81,10 @@ class SmartFrameEngine(app: Context) {
             lastResolved = resolved
             scope.launch { camera.applyPreset(resolved); poseIndex.value = 0 }
         }
-        val c = coach.coach(resolved, f, sensors.tilt(), camera.camState(), poseNearest.value, poseIndex.value, now)
+        val c = coach.coach(resolved, f, sensors.tilt(), camera.camState(), poseNearest.value, poseIndex.value, now, pin)
         coaching.value = c
+        display.value = stabilizer.update(c, now)
+        if (pin != null) c.subject?.let { pin = Pair(it.cx, it.cy) }   // pinned subject follows the object
         camera.onLuma(f.stats.mean)
 
         // ---- automatic actions requested by rules (only in AUTO, or when the rule is a safety rule)

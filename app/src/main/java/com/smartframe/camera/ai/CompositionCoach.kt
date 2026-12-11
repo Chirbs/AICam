@@ -21,6 +21,7 @@ class CompositionCoach {
     private var prevT = 0L
     private var vx = 0f
     private var vy = 0f
+    private var sceneLeft = true
 
     // ------------------------------------------------------------------ output builder
     private class Out(val style: ShotStyle) {
@@ -34,6 +35,7 @@ class CompositionCoach {
         var recZoom: Float? = null; var recAperture: Float? = null; var recEv = 0
         var recHdr = false; var recFlash = false; var flashOff = false; var burst = false
         var meter: Pair<Float, Float>? = null; var focus: Pair<Float, Float>? = null
+        var pin: Pair<Float, Float>? = null; var subjectLabel = ""; var subjectKind = ""
         fun warn(rule: String, text: String, a: Arrow? = null) { adv.add(Advice(rule, text, Level.WARN, a)) }
         fun tip(rule: String, text: String, a: Arrow? = null) { adv.add(Advice(rule, text, Level.TIP, a)) }
         fun good(rule: String, text: String) { adv.add(Advice(rule, text, Level.GOOD)) }
@@ -45,8 +47,9 @@ class CompositionCoach {
     private fun tiltArrow(dy: Float) = if (dy < 0) Arrow.UP else Arrow.DOWN         // subject too high -> tilt phone up
 
     // ------------------------------------------------------------------ entry point
-    fun coach(style: ShotStyle, f: FrameFacts, tilt: Tilt, cam: CamState, nearest: Boolean, poseIdx: Int, now: Long): Coaching {
+    fun coach(style: ShotStyle, f: FrameFacts, tilt: Tilt, cam: CamState, nearest: Boolean, poseIdx: Int, now: Long, pin: Pair<Float, Float>? = null): Coaching {
         val o = Out(style)
+        o.pin = pin
         o.recZoom = StylePresets.zoom(style, cam.zoomMin, cam.zoomMax)
         o.recAperture = StylePresets.aperture(style)
         common(style, f, tilt, o)
@@ -72,7 +75,8 @@ class CompositionCoach {
             faces = f.faces.map { it.box }, conv = o.conv, symAxis = o.symAxis,
             recZoom = o.recZoom, recAperture = o.recAperture, recEv = o.recEv, recHdr = o.recHdr,
             recFlash = o.recFlash, flashOff = o.flashOff, burst = o.burst, meterPoint = o.meter,
-            focusPoint = o.focus, rollDeg = tilt.roll
+            focusPoint = o.focus, rollDeg = tilt.roll,
+            idea = makeIdea(style, o, f), subjectLabel = o.subjectLabel, subjectKind = o.subjectKind
         )
     }
 
@@ -228,10 +232,11 @@ class CompositionCoach {
         val sk = f.skeleton; val st = f.stats; val g = f.grid
         val face = f.faces.maxByOrNull { it.box.area }
         val fig = figure(sk, face)
+        if (fig != null) { if (fig.cx < 0.40f) sceneLeft = true else if (fig.cx > 0.60f) sceneLeft = false }
         val tf = when (style) {
             ShotStyle.PORTRAIT -> TargetFrame(0.5f, 0.10f, 0.90f)
             ShotStyle.FULL_BODY -> TargetFrame(0.5f, 0.08f, 0.84f)
-            else -> TargetFrame(if ((fig?.cx ?: 0.5f) < 0.5f) 0.33f else 0.67f, 0.33f, 0.45f)
+            else -> TargetFrame(if (sceneLeft) 0.33f else 0.67f, 0.33f, 0.45f)
         }
         o.target = tf
         o.kind = if (style == ShotStyle.PORTRAIT) PoseKind.UPPER else PoseKind.FULL
@@ -475,9 +480,20 @@ class CompositionCoach {
     // ------------------------------------------------------------------ NON-PERSON styles
     private fun scene(style: ShotStyle, f: FrameFacts, tilt: Tilt, cam: CamState, o: Out, now: Long) {
         val st = f.stats; val g = f.grid
-        val main = f.objects.maxByOrNull { it.box.area * (1.3f - hypot(it.box.cx - 0.5f, it.box.cy - 0.5f)) }
-        val subject: NRect? = main?.box
+        val pin = o.pin
+        val main: ObjInfo? = if (pin != null)
+            f.objects.minByOrNull { hypot(it.box.cx - pin.first, it.box.cy - pin.second) }
+                ?.takeIf { hypot(it.cx() - pin.first, it.cy() - pin.second) < 0.25f }
+        else f.objects.maxByOrNull { it.box.area * (1.3f - hypot(it.box.cx - 0.5f, it.box.cy - 0.5f)) }
+        var kind = ""
+        var subj: NRect? = main?.box
+        if (subj != null) kind = if (pin != null) "Your choice" else "Aim here"
+        if (subj == null && pin != null) { subj = NRect(pin.first - 0.14f, pin.second - 0.11f, pin.first + 0.14f, pin.second + 0.11f).clamp(); kind = "Your choice" }
+        if (subj == null && style != ShotStyle.MACRO && style != ShotStyle.PET) { subj = f.grid.salientBox(); if (subj != null) kind = "Try this" }
+        val subject: NRect? = subj
         o.subject = subject
+        o.subjectLabel = main?.label ?: ""
+        o.subjectKind = kind
         fun has(words: List<String>) = f.labels.any { l -> words.any { l.contains(it) } }
 
         // Odds
@@ -566,7 +582,7 @@ class CompositionCoach {
     }
 
     private fun pet(f: FrameFacts, tilt: Tilt, cam: CamState, o: Out, main: ObjInfo?, now: Long) {
-        val sub = main?.box ?: NRect(0.25f, 0.25f, 0.75f, 0.75f)
+        val sub = main?.box ?: o.subject ?: NRect(0.25f, 0.25f, 0.75f, 0.75f)
         o.subject = sub
         val c = Pair(sub.cx, sub.cy)
         val p = prevC
@@ -606,5 +622,45 @@ class CompositionCoach {
         }
         if (cam.flashOn) { o.flashOff = true; o.warn(Rules.FLASH, "Direct flash startles animals and burns the eyes — flash switched off, use ambient light or a wider aperture") }
         figureGround(f.grid, sub, o)
+    }
+
+    private fun ObjInfo.cx() = box.cx
+    private fun ObjInfo.cy() = box.cy
+
+    /** Builds the "photo idea" schematic that matches the current style and scene. */
+    private fun makeIdea(style: ShotStyle, o: Out, f: FrameFacts): ShotIdea? {
+        val st = f.stats
+        if (style.isPerson) {
+            val t = o.target ?: return null
+            val cap = when (style) {
+                ShotStyle.PORTRAIT -> "Chest-up portrait: eyes on the top line, a small gap above the head."
+                ShotStyle.FULL_BODY -> "Whole person, a small gap above the head and below the feet."
+                else -> "Person on a side line, with the scenery around them."
+            } + (o.pose?.let { " Pose: ${it.name}." } ?: "")
+            val hz = if (style == ShotStyle.SCENE_PERSON) st.horizonY else null
+            return ShotIdea(style.label, cap, t, o.pose, null, null, hz, st.skyRich)
+        }
+        val base = o.subject
+        val sub: NRect? = when (style) {
+            ShotStyle.PET -> base?.let { b ->
+                val w = b.w.coerceIn(0.25f, 0.5f); val h = b.h.coerceIn(0.2f, 0.45f)
+                val cx = if (b.cx < 0.5f) 0.38f else 0.62f
+                NRect(cx - w / 2, 0.55f - h / 2, cx + w / 2, 0.55f + h / 2)
+            }
+            else -> base?.let { b ->
+                val minW = if (style == ShotStyle.MACRO) 0.4f else 0.18f
+                val w = b.w.coerceIn(minW, 0.55f); val h = b.h.coerceIn(minW * 0.8f, 0.5f)
+                val c = o.gridPt ?: Pair(0.33f, 0.40f)
+                NRect(c.first - w / 2, c.second - h / 2, c.first + w / 2, c.second + h / 2).clamp()
+            }
+        }
+        val hz = if (style == ShotStyle.LANDSCAPE) (o.hTarget ?: if (st.skyRich) 2f / 3f else 1f / 3f) else null
+        val cap = when (style) {
+            ShotStyle.LANDSCAPE -> "Horizon on the ${if ((hz ?: 0.5f) > 0.5f) "lower" else "upper"} third line, one point of interest where two lines cross."
+            ShotStyle.OBJECT -> "Subject where two grid lines cross, plain background, a little breathing room around it."
+            ShotStyle.MACRO -> "Get close: the sharpest detail where two lines cross, background soft."
+            else -> "Camera at the animal's eye level, empty space in front of where it looks or goes."
+        }
+        return ShotIdea(style.label, cap, null, null, sub, o.subjectLabel.ifEmpty { null }, hz, st.skyRich)
     }
 }
